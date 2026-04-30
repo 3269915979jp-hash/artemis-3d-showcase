@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Artemis II 3D - 物理轨道修正版</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #000; color: #fff; font-family: sans-serif; }
+        #ui-container { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; padding: 2rem; box-sizing: border-box; z-index: 10; }
+        header { pointer-events: auto; }
+        h1 { margin: 0; font-size: 2.5rem; letter-spacing: 2px; text-shadow: 0 0 10px rgba(77,166,255,0.5); }
+        .info-panel { pointer-events: auto; background: rgba(5, 10, 20, 0.85); border: 1px solid rgba(77, 166, 255, 0.3); padding: 1.5rem; max-width: 350px; margin-top: 20px; border-radius: 8px;}
+        button { background: rgba(77, 166, 255, 0.1); border: 1px solid #4da6ff; color: #fff; padding: 8px 15px; border-radius: 4px; cursor: pointer; transition: 0.2s;}
+        button:hover { background: #4da6ff; color: #000; }
+        #audio-btn { position: absolute; bottom: 2rem; right: 2rem; pointer-events: auto; background: transparent; border: 1px solid rgba(255,255,255,0.3); border-radius: 50px; padding: 10px 20px; color: #fff; }
+        
+        .fov-control { margin-top: 20px; padding-top: 15px; border-top: 1px solid rgba(255,255,255,0.1); }
+        .fov-control label { display: flex; justify-content: space-between; font-size: 0.9rem; color: #4da6ff; margin-bottom: 8px; }
+        .fov-control input[type=range] { width: 100%; cursor: pointer; }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r121/three.min.js"></script>
+    <script src="https://unpkg.com/three@0.121.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+    <audio id="bgm" loop><source src="https://actions.google.com/sounds/v1/science_fiction/space_room_hum.ogg" type="audio/ogg"></audio>
+
+    <div id="ui-container">
+        <header>
+            <h1>Artemis II</h1>
+            <p style="color:#4da6ff;">Lunar Return Trajectory</p>
+        </header>
+        <div class="info-panel">
+            <h2>真实自由返回轨道</h2>
+            <p style="font-size:0.85rem; color:#aaa;">已修正轨道物理碰撞，飞船将从月球表面外侧（约7000公里高度）掠过，利用月背引力完成完美的弹弓甩尾。</p>
+            <div style="margin-top: 15px; display:flex; gap:10px;">
+                <button id="btn-earth">地球</button>
+                <button id="btn-moon">月球</button>
+                <button id="btn-ship">锁定飞船</button>
+            </div>
+            
+            <div class="fov-control">
+                <label><span>可视范围 (FOV)</span><span id="fov-val">45°</span></label>
+                <input type="range" id="fov-slider" min="20" max="100" value="45" style="pointer-events: auto;">
+            </div>
+        </div>
+        <button id="audio-btn">🔊 开启环境音</button>
+    </div>
+
+    <script>
+        window.onload = function() { init3D(); };
+
+        function init3D() {
+            const scene = new THREE.Scene();
+
+            // 星空
+            const starGeo = new THREE.BufferGeometry();
+            const starPositions = new Float32Array(5000 * 3);
+            for(let i=0; i<15000; i++) starPositions[i] = (Math.random() - 0.5) * 1500;
+            starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+            scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({color: 0xffffff, size: 0.7})));
+
+            const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 3000);
+            camera.position.set(0, 80, 200);
+
+            const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            document.body.appendChild(renderer.domElement);
+
+            const controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+
+            scene.add(new THREE.AmbientLight(0x111111));
+            const sunLight = new THREE.DirectionalLight(0xffffff, 2);
+            sunLight.position.set(-150, 50, 150);
+            scene.add(sunLight);
+
+            const textureLoader = new THREE.TextureLoader();
+            textureLoader.crossOrigin = "Anonymous"; 
+
+            const earthMat = new THREE.MeshPhongMaterial({ color: 0x1155aa });
+            textureLoader.load('https://raw.githubusercontent.com/mrdoob/three.js/master/examples/textures/planets/earth_atmos_2048.jpg', function(tex) {
+                earthMat.map = tex; earthMat.color.setHex(0xffffff); earthMat.needsUpdate = true;
+            });
+            const earth = new THREE.Mesh(new THREE.SphereGeometry(15, 64, 64), earthMat);
+            earth.position.set(-60, 0, 0);
+            earth.add(new THREE.Mesh(new THREE.SphereGeometry(15.5, 32, 32), new THREE.MeshBasicMaterial({color: 0x4da6ff, transparent: true, opacity: 0.15, side: THREE.BackSide})));
+            scene.add(earth);
+
+            const moonRadius = 4; // 月球半径
+            const moonX = 100;    // 月球X坐标
+            const moonMat = new THREE.MeshPhongMaterial({ color: 0xaaaaaa });
+            textureLoader.load('https://raw.githubusercontent.com/mrdoob/three.js/master/examples/textures/planets/moon_1024.jpg', function(tex) {
+                moonMat.map = tex; moonMat.color.setHex(0xffffff); moonMat.needsUpdate = true;
+            });
+            const moon = new THREE.Mesh(new THREE.SphereGeometry(moonRadius, 64, 64), moonMat);
+            moon.position.set(moonX, 0, 0);
+            scene.add(moon);
+
+            // 飞船与喷火
+            const shipGroup = new THREE.Group();
+            const shipMesh = new THREE.Mesh(new THREE.ConeGeometry(0.8, 2.5, 32), new THREE.MeshStandardMaterial({ color: 0xe0e0e0, metalness: 0.8 }));
+            shipMesh.rotation.z = -Math.PI / 2; shipGroup.add(shipMesh);
+            const fire = new THREE.Mesh(new THREE.ConeGeometry(0.4, 2, 16), new THREE.MeshBasicMaterial({ color: 0x00aaff, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending }));
+            fire.position.x = -2.2; fire.rotation.z = Math.PI / 2; shipGroup.add(fire);
+            scene.add(shipGroup);
+
+            // ========== 修正轨道算法 ==========
+            // 为了不穿模，并符合真实的掠月(Flyby)轨迹，我们精心调整绕月段的贝塞尔曲线
+            const curvePoints = [];
+            const segments = 400; // 提高曲线平滑度
+            
+            // 绕月时的轨道半径：必须大于月球半径 (4)
+            // 这里设置为 6，意味着飞船会在距离月面一定高度外掠过
+            const flybyRadius = 7; 
+            
+            for (let i = 0; i <= segments; i++) {
+                const t = i / segments;
+                let x, y, z;
+                
+                if (t < 0.45) { 
+                    // 去程：从地球(-60) 飞向 月球边缘前方 (moonX - flybyRadius)
+                    const travelT = t / 0.45;
+                    x = -60 + (moonX - flybyRadius + 60) * travelT;
+                    y = Math.sin(travelT * Math.PI) * 20; 
+                    z = Math.sin(travelT * Math.PI) * 15;
+                } 
+                else if (t >= 0.45 && t <= 0.55) { 
+                    // 绕月背面 (核心修正区)
+                    // 月球在 x=100。飞船要从月球靠近地球的一侧(x=93) 绕到背向地球的一侧(x=107)再回来。
+                    const lunarT = (t - 0.45) / 0.1; 
+                    // 角度从 PI 走到 -PI，绕一圈
+                    const angle = Math.PI - (lunarT * 2 * Math.PI); 
+                    
+                    // X坐标：以月球中心(100)为圆心，加上半径偏移
+                    x = moonX + Math.cos(angle) * flybyRadius;
+                    // Y坐标：上下绕行
+                    y = Math.sin(angle) * flybyRadius;
+                    // Z坐标：稍微倾斜，让轨道有立体感，但保证不贴脸
+                    z = -Math.sin(angle) * 3; 
+                } 
+                else { 
+                    // 回程：从月球边缘下方返回地球
+                    const backT = (t - 0.55) / 0.45;
+                    x = (moonX - flybyRadius) - ((moonX - flybyRadius) + 60) * backT;
+                    y = -Math.sin(backT * Math.PI) * 20; 
+                    z = -Math.sin(backT * Math.PI) * 15;
+                }
+                curvePoints.push(new THREE.Vector3(x, y, z));
+            }
+            const curve = new THREE.CatmullRomCurve3(curvePoints);
+            scene.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 400, 0.15, 8, false), new THREE.MeshBasicMaterial({ color: 0x0088ff, transparent: true, opacity: 0.4 })));
+
+            // ========== 交互与视角 ==========
+            let time = 0; let targetLookAt = earth.position; let isFollowingShip = false;
+            
+            document.getElementById('btn-earth').onclick = () => { isFollowingShip = false; targetLookAt = earth.position; };
+            document.getElementById('btn-moon').onclick = () => { isFollowingShip = false; targetLookAt = moon.position; };
+            document.getElementById('btn-ship').onclick = () => { isFollowingShip = true; };
+
+            const audioBtn = document.getElementById('audio-btn'); let isPlaying = false;
+            audioBtn.onclick = () => {
+                if(!isPlaying) { document.getElementById('bgm').play(); audioBtn.innerText = "🔇 关闭环境音"; isPlaying = true; } 
+                else { document.getElementById('bgm').pause(); audioBtn.innerText = "🔊 开启环境音"; isPlaying = false; }
+            };
+
+            const fovSlider = document.getElementById('fov-slider');
+            const fovValText = document.getElementById('fov-val');
+            fovSlider.addEventListener('input', function(e) {
+                camera.fov = parseFloat(e.target.value);
+                fovValText.innerText = camera.fov + '°';
+                camera.updateProjectionMatrix();
+            });
+
+            function animate() {
+                requestAnimationFrame(animate);
+                earth.rotation.y += 0.001; moon.rotation.y += 0.0005;
+                
+                time += 0.0015; if(time > 1) time = 0;
+                
+                // 动态获取曲线上当前点和切线
+                const shipPos = curve.getPointAt(time); 
+                const shipTangent = curve.getTangentAt(time).normalize();
+                shipGroup.position.copy(shipPos);
+                
+                // 计算飞船朝向
+                const up = new THREE.Vector3(0, 1, 0);
+                shipGroup.quaternion.setFromAxisAngle(new THREE.Vector3().crossVectors(up, shipTangent).normalize(), Math.acos(up.dot(shipTangent)));
+                
+                fire.scale.set(1, 0.8 + Math.random() * 0.4, 1);
+                fire.material.opacity = 0.5 + Math.random() * 0.5;
+
+                if(isFollowingShip) {
+                    targetLookAt = shipGroup.position;
+                    camera.position.lerp(shipGroup.position.clone().add(shipTangent.clone().multiplyScalar(-15).add(new THREE.Vector3(0, 5, 8))), 0.05);
+                }
+
+                controls.target.lerp(targetLookAt, 0.05);
+                controls.update();
+                renderer.render(scene, camera);
+            }
+            animate();
+            
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        }
+    </script>
+</body>
+</html>
